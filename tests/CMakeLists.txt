@@ -21,6 +21,7 @@ add_executable(as_test_harness
     test_transitive.cpp
     test_shared_interface.cpp
     test_serialization.cpp
+    test_integration.cpp
     ${ADDON_SOURCES}
 )
 
