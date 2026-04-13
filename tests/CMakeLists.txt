@@ -17,6 +17,7 @@ add_executable(as_test_harness
     test_scaffold.cpp
     test_local_mask.cpp
     test_delegate.cpp
+    test_halting.cpp
     ${ADDON_SOURCES}
 )
 

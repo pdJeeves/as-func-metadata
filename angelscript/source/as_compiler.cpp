@@ -459,6 +459,57 @@ void asCCompiler::FinalizeFunction()
 	byteCode.Output(outFunc->scriptData->byteCode.AddressOf());
 	outFunc->AddReferences();
 	outFunc->minLocalAccessMask = m_usedAccessMask;
+
+	// --- Halting analysis ---
+	{
+		asDWORD *bc = outFunc->scriptData->byteCode.AddressOf();
+		asUINT bcLen = (asUINT)outFunc->scriptData->byteCode.GetLength();
+
+		bool hasBackwardJump = false;
+		bool hasConditionalBackwardJump = false;
+		bool hasConditionalJump = false;
+
+		for (asUINT n = 0; n < bcLen; )
+		{
+			asBYTE op = *(asBYTE*)&bc[n];
+			int instrSize = asBCTypeSize[asBCInfo[op].type];
+			if (instrSize == 0) break;
+
+			if (op == asBC_JMP)
+			{
+				int offset = asBC_INTARG(&bc[n]);
+				int target = (int)n + instrSize + offset;
+				if (target <= (int)n)
+				{
+					hasBackwardJump = true;
+				}
+			}
+			else if (op == asBC_JZ || op == asBC_JNZ ||
+			         op == asBC_JS || op == asBC_JNS ||
+			         op == asBC_JP || op == asBC_JNP)
+			{
+				int offset = asBC_INTARG(&bc[n]);
+				int target = (int)n + instrSize + offset;
+				hasConditionalJump = true;
+				if (target <= (int)n)
+				{
+					hasConditionalBackwardJump = true;
+				}
+			}
+
+			n += instrSize;
+		}
+
+		if (!hasBackwardJump && !hasConditionalBackwardJump)
+			outFunc->localHalts = asHALTS_YES;
+		else if (hasConditionalBackwardJump)
+			outFunc->localHalts = asHALTS_UNKNOWN;
+		else if (hasBackwardJump && !hasConditionalJump)
+			outFunc->localHalts = asHALTS_NO;
+		else
+			outFunc->localHalts = asHALTS_UNKNOWN;
+	}
+
 	outFunc->scriptData->stackNeeded = byteCode.largestStackUsed + outFunc->scriptData->variableSpace;
 	outFunc->scriptData->lineNumbers = byteCode.lineNumbers;
 
