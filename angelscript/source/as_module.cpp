@@ -1897,12 +1897,60 @@ void asCModule::ComputeTransitiveFunctionMetadata()
 			int instrSize = asBCTypeSize[asBCInfo[op].type];
 			if (instrSize == 0) break;
 
-			if (op == asBC_CALL || op == asBC_CALLINTF)
+			if (op == asBC_CALL)
 			{
 				int funcId = asBC_INTARG(&bc[n]);
 				asSMapNode<int, asUINT> *cursor = 0;
 				if (funcIdToIndex.MoveTo(&cursor, funcId))
 					callees[i].PushLast(funcIdToIndex.GetValue(cursor));
+			}
+			else if (op == asBC_CALLINTF)
+			{
+				int funcId = asBC_INTARG(&bc[n]);
+				asCScriptFunction *calledFunc = m_engine->GetScriptFunction(funcId);
+				if (calledFunc && calledFunc->objectType && calledFunc->objectType->IsShared())
+				{
+					// Shared interface - implementations may come from other modules
+					func->localCallsDelegate = true;
+				}
+				else if (calledFunc && calledFunc->objectType)
+				{
+					// Non-shared interface - find all implementations in this module
+					asCObjectType *ifaceType = calledFunc->objectType;
+					int vfIdx = calledFunc->vfTableIdx;
+
+					for (asUINT c = 0; c < m_classTypes.GetLength(); c++)
+					{
+						asCObjectType *classType = m_classTypes[c];
+						if (!classType) continue;
+
+						// Check if this class implements the interface
+						for (asUINT k = 0; k < classType->interfaces.GetLength(); k++)
+						{
+							if (classType->interfaces[k] == ifaceType)
+							{
+								// Found an implementing class - get the method at the right vtable offset
+								asUINT vtableOffset = classType->interfaceVFTOffsets[k] + vfIdx;
+								if (vtableOffset < classType->virtualFunctionTable.GetLength())
+								{
+									asCScriptFunction *implFunc = classType->virtualFunctionTable[vtableOffset];
+									if (implFunc)
+									{
+										asSMapNode<int, asUINT> *cursor = 0;
+										if (funcIdToIndex.MoveTo(&cursor, implFunc->id))
+											callees[i].PushLast(funcIdToIndex.GetValue(cursor));
+									}
+								}
+								break;
+							}
+						}
+					}
+				}
+				else
+				{
+					// Can't resolve - treat as delegate
+					func->localCallsDelegate = true;
+				}
 			}
 			else if (op == asBC_CALLBND)
 			{

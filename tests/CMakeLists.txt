@@ -19,6 +19,7 @@ add_executable(as_test_harness
     test_delegate.cpp
     test_halting.cpp
     test_transitive.cpp
+    test_shared_interface.cpp
     ${ADDON_SOURCES}
 )
 
