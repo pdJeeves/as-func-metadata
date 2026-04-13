@@ -203,6 +203,7 @@ protected:
 
 	asCScriptEngine *engine;
 	asCModule       *module;
+	asDWORD         *m_accessMaskAccumulator;  // points to compiler's accumulator during compilation
 	asCMap<asSNameSpace*, asCArray<asSNameSpace*>>    namespaceVisibility;
 
 #ifndef AS_NO_COMPILER

@@ -123,6 +123,10 @@ void asCCompiler::Reset(asCBuilder *in_builder, asCScriptCode *in_script, asCScr
 
 	hasCompileErrors = false;
 
+	m_usedAccessMask = 0;
+	if (builder)
+		builder->m_accessMaskAccumulator = &m_usedAccessMask;
+
 	m_isConstructor       = false;
 	m_isConstructorCalled = false;
 	m_hasReturned         = false;
@@ -454,6 +458,7 @@ void asCCompiler::FinalizeFunction()
 	outFunc->scriptData->byteCode.SetLength(byteCode.GetSize());
 	byteCode.Output(outFunc->scriptData->byteCode.AddressOf());
 	outFunc->AddReferences();
+	outFunc->minLocalAccessMask = m_usedAccessMask;
 	outFunc->scriptData->stackNeeded = byteCode.largestStackUsed + outFunc->scriptData->variableSpace;
 	outFunc->scriptData->lineNumbers = byteCode.lineNumbers;
 
@@ -10595,6 +10600,7 @@ asCCompiler::SYMBOLTYPE asCCompiler::SymbolLookupMember(const asCString &name, a
 		if (f->name == name &&
 			(builder->module->m_accessMask & f->accessMask))
 		{
+			m_usedAccessMask |= f->accessMask;
 			outResult->type.dataType.SetTypeInfo(objType);
 			return SL_CLASSMETHOD;
 		}
@@ -15185,6 +15191,7 @@ int asCCompiler::CompileOverloadedDualOperator2(asCScriptNode *node, const char 
 				// Make sure the method is accessible by the module
 				if( builder->module->m_accessMask & func->accessMask )
 				{
+					m_usedAccessMask |= func->accessMask;
 					funcs.PushLast(func->id);
 				}
 			}
@@ -17505,7 +17512,17 @@ void asCCompiler::PerformFunctionCall(int funcId, asCExprContext *ctx, bool isCo
 				ctx->bc.Call(asBC_CALLSYS , descr->id, argSize);
 		}
 		else if( descr->funcType == asFUNC_FUNCDEF )
+		{
 			ctx->bc.CallPtr(asBC_CallPtr, funcPtrVar, argSize);
+			outFunc->localCallsDelegate = true;
+		}
+	}
+
+	// Accumulate access mask for registered functions
+	if (descr->funcType == asFUNC_SYSTEM ||
+	    descr->funcType == asFUNC_IMPORTED)
+	{
+		m_usedAccessMask |= descr->accessMask;
 	}
 
 	if( (descr->returnType.IsObject() || descr->returnType.IsFuncdef()) && !descr->returnType.IsReference() )

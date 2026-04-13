@@ -84,6 +84,7 @@ asCBuilder::asCBuilder(asCScriptEngine *_engine, asCModule *_module)
 {
 	this->engine = _engine;
 	this->module = _module;
+	this->m_accessMaskAccumulator = nullptr;
 	silent = false;
 }
 
@@ -1226,7 +1227,10 @@ asCObjectProperty *asCBuilder::GetObjectProperty(asCDataType &obj, const char *p
 		if( props[n]->name == prop )
 		{
 			if( module->m_accessMask & props[n]->accessMask )
+			{
+				if (m_accessMaskAccumulator) *m_accessMaskAccumulator |= props[n]->accessMask;
 				return props[n];
+			}
 			else
 				return 0;
 		}
@@ -1303,6 +1307,8 @@ asCGlobalProperty *asCBuilder::GetGlobalProperty(const char *prop, asSNameSpace 
 			// Don't return the property if the module doesn't have access to it
 			if( !(module->m_accessMask & globProp->accessMask) )
 				globProp = 0;
+			else if (m_accessMaskAccumulator)
+				*m_accessMaskAccumulator |= globProp->accessMask;
 		}
 		return globProp;
 	}
@@ -5922,6 +5928,7 @@ void asCBuilder::GetFunctionDescriptions(const char *name, asCArray<int> &funcs,
 		// Verify if the module has access to the function
 		if( module->m_accessMask & f->accessMask )
 		{
+			if (m_accessMaskAccumulator) *m_accessMaskAccumulator |= f->accessMask;
 			funcs.PushLast(f->id);
 		}
 	}
@@ -5983,6 +5990,7 @@ void asCBuilder::GetObjectMethodDescriptions(const char *name, asCObjectType *ob
 			(!objIsConst || func->IsReadOnly()) &&
 			(func->accessMask & module->m_accessMask) )
 		{
+			if (m_accessMaskAccumulator) *m_accessMaskAccumulator |= func->accessMask;
 			// When the scope is defined the returned methods should be the true methods, not the virtual method stubs
 			if( scope == "" )
 				methods.PushLast(engine->scriptFunctions[objectType->methods[n]]->id);
@@ -6460,6 +6468,7 @@ asCDataType asCBuilder::CreateDataTypeFromNode(asCScriptNode *node, asCScriptCod
 					// Make sure the module has access to the object type
 					if (!module || (module->m_accessMask & ti->accessMask))
 					{
+						if (m_accessMaskAccumulator) *m_accessMaskAccumulator |= ti->accessMask;
 						if (asOBJ_TYPEDEF == (ti->flags & asOBJ_TYPEDEF))
 						{
 							// TODO: typedef: A typedef should be considered different from the original type (though with implicit conversions between the two)
