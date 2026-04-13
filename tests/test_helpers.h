@@ -4,6 +4,7 @@
 #include <scriptstdstring.h>
 #include <string>
 #include <vector>
+#include <cstring>
 
 // Access mask bit definitions for testing
 constexpr asDWORD MASK_PURE    = 0x1;  // Default — pure functions
@@ -39,3 +40,21 @@ asIScriptModule *CompileModule(asIScriptEngine *engine,
 asEContextState CompileAndRun(asIScriptEngine *engine,
                               const char *code,
                               const char *entryPoint = "void main()");
+
+class CBytecodeStream : public asIBinaryStream {
+public:
+    std::vector<char> buffer;
+    size_t readPos = 0;
+
+    int Write(const void *ptr, asUINT size) override {
+        const char *p = (const char*)ptr;
+        buffer.insert(buffer.end(), p, p + size);
+        return 0;
+    }
+    int Read(void *ptr, asUINT size) override {
+        if (readPos + size > buffer.size()) return -1;
+        memcpy(ptr, buffer.data() + readPos, size);
+        readPos += size;
+        return 0;
+    }
+};

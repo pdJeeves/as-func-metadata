@@ -1447,6 +1447,18 @@ asCScriptFunction *asCReader::ReadFunction(bool &isNew, bool addToModule, bool a
 					for (asUINT n = 0; n < countParam; n++)
 						ReadString(&func->parameterNames[n]);
 				}
+
+				// Read function metadata
+				ReadData(&func->minLocalAccessMask, sizeof(asDWORD));
+				ReadData(&func->minTransitiveAccessMask, sizeof(asDWORD));
+				asBYTE metaFlags;
+				ReadData(&metaFlags, 1);
+				func->localCallsDelegate = (metaFlags & 1) != 0;
+				func->transitiveCallsDelegate = (metaFlags & 2) != 0;
+				asBYTE metaHalts[2];
+				ReadData(metaHalts, 2);
+				func->localHalts = metaHalts[0];
+				func->transitiveHalts = metaHalts[1];
 			}
 		}
 	}
@@ -4472,6 +4484,15 @@ void asCWriter::WriteFunction(asCScriptFunction* func)
 			for( asUINT n = 0; n < count; n++ )
 				WriteString(&func->parameterNames[n]);
 		}
+
+		// Store function metadata
+		WriteData(&func->minLocalAccessMask, sizeof(asDWORD));
+		WriteData(&func->minTransitiveAccessMask, sizeof(asDWORD));
+		asBYTE flags = (func->localCallsDelegate ? 1 : 0) |
+		               (func->transitiveCallsDelegate ? 2 : 0);
+		WriteData(&flags, 1);
+		asBYTE halts[2] = { (asBYTE)func->localHalts, (asBYTE)func->transitiveHalts };
+		WriteData(halts, 2);
 	}
 	else if( func->funcType == asFUNC_VIRTUAL || func->funcType == asFUNC_INTERFACE )
 	{
