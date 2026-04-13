@@ -309,6 +309,8 @@ int asCModule::Build()
 		return r;
 	}
 
+	ComputeTransitiveFunctionMetadata();
+
 	JITCompile();
 
 	m_engine->PrepareEngine();
@@ -1860,6 +1862,142 @@ asDWORD asCModule::SetAccessMask(asDWORD mask)
 	asDWORD old = m_accessMask;
 	m_accessMask = mask;
 	return old;
+}
+
+void asCModule::ComputeTransitiveFunctionMetadata()
+{
+	// Phase 1: Build call graph
+	asUINT funcCount = (asUINT)m_scriptFunctions.GetLength();
+	if (funcCount == 0) return;
+
+	// Map function ID -> index in m_scriptFunctions
+	asCMap<int, asUINT> funcIdToIndex;
+	for (asUINT i = 0; i < funcCount; i++)
+	{
+		asCScriptFunction *func = m_scriptFunctions[i];
+		if (func && func->scriptData)
+			funcIdToIndex.Insert(func->id, i);
+	}
+
+	// callees[i] = list of indices into m_scriptFunctions that function i calls
+	asCArray<asCArray<asUINT>> callees;
+	callees.SetLength(funcCount);
+
+	for (asUINT i = 0; i < funcCount; i++)
+	{
+		asCScriptFunction *func = m_scriptFunctions[i];
+		if (!func || !func->scriptData) continue;
+
+		asDWORD *bc = func->scriptData->byteCode.AddressOf();
+		asUINT bcLen = (asUINT)func->scriptData->byteCode.GetLength();
+
+		for (asUINT n = 0; n < bcLen; )
+		{
+			int op = *(asBYTE*)&bc[n];
+			int instrSize = asBCTypeSize[asBCInfo[op].type];
+			if (instrSize == 0) break;
+
+			if (op == asBC_CALL || op == asBC_CALLINTF)
+			{
+				int funcId = asBC_INTARG(&bc[n]);
+				asSMapNode<int, asUINT> *cursor = 0;
+				if (funcIdToIndex.MoveTo(&cursor, funcId))
+					callees[i].PushLast(funcIdToIndex.GetValue(cursor));
+			}
+			else if (op == asBC_CALLBND)
+			{
+				// Imported function - treat as delegate call
+				func->localCallsDelegate = true;
+			}
+
+			n += instrSize;
+		}
+	}
+
+	// Phase 2: Initialize transitive fields from local
+	for (asUINT i = 0; i < funcCount; i++)
+	{
+		asCScriptFunction *func = m_scriptFunctions[i];
+		if (!func) continue;
+		func->minTransitiveAccessMask = func->minLocalAccessMask;
+		func->transitiveCallsDelegate = func->localCallsDelegate;
+		func->transitiveHalts = func->localHalts;
+	}
+
+	// Phase 3: Fixed-point iteration
+	bool changed = true;
+	while (changed)
+	{
+		changed = false;
+		for (asUINT i = 0; i < funcCount; i++)
+		{
+			asCScriptFunction *func = m_scriptFunctions[i];
+			if (!func || !func->scriptData) continue;
+
+			for (asUINT j = 0; j < callees[i].GetLength(); j++)
+			{
+				asUINT calleeIdx = callees[i][j];
+				asCScriptFunction *callee = m_scriptFunctions[calleeIdx];
+				if (!callee) continue;
+
+				asDWORD newMask = func->minTransitiveAccessMask | callee->minTransitiveAccessMask;
+				if (newMask != func->minTransitiveAccessMask)
+				{
+					func->minTransitiveAccessMask = newMask;
+					changed = true;
+				}
+
+				if (!func->transitiveCallsDelegate && callee->transitiveCallsDelegate)
+				{
+					func->transitiveCallsDelegate = true;
+					changed = true;
+				}
+
+				int newHalts = func->transitiveHalts > callee->transitiveHalts
+					? func->transitiveHalts : callee->transitiveHalts;
+				if (newHalts != func->transitiveHalts)
+				{
+					func->transitiveHalts = newHalts;
+					changed = true;
+				}
+			}
+		}
+	}
+
+	// Phase 4: Handle recursion - any function that can reach itself
+	// in the call graph has unknown halting (unless already NO).
+	for (asUINT i = 0; i < funcCount; i++)
+	{
+		asCScriptFunction *func = m_scriptFunctions[i];
+		if (!func || !func->scriptData) continue;
+		if (func->transitiveHalts >= asHALTS_UNKNOWN) continue;
+
+		// DFS to check if i can reach i
+		asCArray<bool> visited;
+		visited.SetLength(funcCount);
+		for (asUINT v = 0; v < funcCount; v++) visited[v] = false;
+
+		asCArray<asUINT> stack;
+		for (asUINT j = 0; j < callees[i].GetLength(); j++)
+			stack.PushLast(callees[i][j]);
+
+		bool selfReachable = false;
+		while (stack.GetLength() > 0)
+		{
+			asUINT cur = stack[stack.GetLength() - 1];
+			stack.PopLast();
+
+			if (cur == i) { selfReachable = true; break; }
+			if (visited[cur]) continue;
+			visited[cur] = true;
+
+			for (asUINT j = 0; j < callees[cur].GetLength(); j++)
+				stack.PushLast(callees[cur][j]);
+		}
+
+		if (selfReachable && func->transitiveHalts < asHALTS_UNKNOWN)
+			func->transitiveHalts = asHALTS_UNKNOWN;
+	}
 }
 
 END_AS_NAMESPACE
