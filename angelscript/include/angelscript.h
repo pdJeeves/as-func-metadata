@@ -398,6 +398,13 @@ enum asEFuncType
 	asFUNC_TEMPLATE  = 7
 };
 
+enum asEHalts
+{
+	asHALTS_YES     = 0,
+	asHALTS_UNKNOWN = 1,
+	asHALTS_NO      = 2
+};
+
 // Is the target a 64bit system?
 #if defined(__LP64__) || defined(__amd64__) || defined(__x86_64__) || defined(_M_X64) || defined(__aarch64__) || defined(_M_ARM64)
 	#ifndef AS_64BIT_PTR
@@ -1162,6 +1169,12 @@ public:
 #endif
 	virtual const char      *GetConfigGroup() const = 0;
 	virtual asDWORD          GetAccessMask() const = 0;
+	virtual asDWORD          GetMinLocalAccessMask() const = 0;
+	virtual asDWORD          GetMinTransitiveAccessMask() const = 0;
+	virtual bool             GetLocalCallsDelegate() const = 0;
+	virtual bool             GetTransitiveCallsDelegate() const = 0;
+	virtual int              GetLocalHalts() const = 0;
+	virtual int              GetTransitiveHalts() const = 0;
 	virtual void            *GetAuxiliary() const = 0;
 
 	// Function signature

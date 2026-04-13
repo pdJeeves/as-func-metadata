@@ -15,6 +15,7 @@ add_executable(as_test_harness
     main.cpp
     test_helpers.cpp
     test_scaffold.cpp
+    test_local_mask.cpp
     ${ADDON_SOURCES}
 )
 
