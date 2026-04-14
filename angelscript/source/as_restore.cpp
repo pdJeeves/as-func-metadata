@@ -1457,8 +1457,8 @@ asCScriptFunction *asCReader::ReadFunction(bool &isNew, bool addToModule, bool a
 				func->transitiveCallsDelegate = (metaFlags & 2) != 0;
 				asBYTE metaHalts[2];
 				ReadData(metaHalts, 2);
-				func->localHalts = metaHalts[0];
-				func->transitiveHalts = metaHalts[1];
+				func->localHalts = metaHalts[0] <= asHALTS_NO ? metaHalts[0] : asHALTS_UNKNOWN;
+				func->transitiveHalts = metaHalts[1] <= asHALTS_NO ? metaHalts[1] : asHALTS_UNKNOWN;
 			}
 		}
 	}

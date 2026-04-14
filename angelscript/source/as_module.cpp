@@ -1864,6 +1864,7 @@ asDWORD asCModule::SetAccessMask(asDWORD mask)
 	return old;
 }
 
+#ifndef AS_NO_COMPILER
 void asCModule::ComputeTransitiveFunctionMetadata()
 {
 	// Phase 1: Build call graph
@@ -1897,6 +1898,9 @@ void asCModule::ComputeTransitiveFunctionMetadata()
 			int instrSize = asBCTypeSize[asBCInfo[op].type];
 			if (instrSize == 0) break;
 
+			// Note: asBC_CallPtr (funcdef calls) are intentionally not added to
+			// the call graph. They are already handled by setting localCallsDelegate
+			// = true during compilation, which propagates transitively in Phase 3.
 			if (op == asBC_CALL)
 			{
 				int funcId = asBC_INTARG(&bc[n]);
@@ -2012,41 +2016,121 @@ void asCModule::ComputeTransitiveFunctionMetadata()
 		}
 	}
 
-	// Phase 4: Handle recursion - any function that can reach itself
-	// in the call graph has unknown halting (unless already NO).
-	for (asUINT i = 0; i < funcCount; i++)
+	// Phase 4: Detect recursion via Tarjan's SCC algorithm in O(V+E).
+	// Any function in a strongly connected component of size > 1, or with
+	// a self-edge, has unknown halting (unless already worse).
 	{
-		asCScriptFunction *func = m_scriptFunctions[i];
-		if (!func || !func->scriptData) continue;
-		if (func->transitiveHalts >= asHALTS_UNKNOWN) continue;
+		asCArray<int>  sccIndex;     // Tarjan index per node (-1 = unvisited)
+		asCArray<int>  sccLowlink;   // Tarjan lowlink per node
+		asCArray<bool> sccOnStack;   // Whether node is on the Tarjan stack
+		asCArray<asUINT> sccStack;   // The Tarjan stack
+		int sccCounter = 0;
 
-		// DFS to check if i can reach i
-		asCArray<bool> visited;
-		visited.SetLength(funcCount);
-		for (asUINT v = 0; v < funcCount; v++) visited[v] = false;
-
-		asCArray<asUINT> stack;
-		for (asUINT j = 0; j < callees[i].GetLength(); j++)
-			stack.PushLast(callees[i][j]);
-
-		bool selfReachable = false;
-		while (stack.GetLength() > 0)
+		sccIndex.SetLength(funcCount);
+		sccLowlink.SetLength(funcCount);
+		sccOnStack.SetLength(funcCount);
+		for (asUINT i = 0; i < funcCount; i++)
 		{
-			asUINT cur = stack[stack.GetLength() - 1];
-			stack.PopLast();
-
-			if (cur == i) { selfReachable = true; break; }
-			if (visited[cur]) continue;
-			visited[cur] = true;
-
-			for (asUINT j = 0; j < callees[cur].GetLength(); j++)
-				stack.PushLast(callees[cur][j]);
+			sccIndex[i] = -1;
+			sccLowlink[i] = 0;
+			sccOnStack[i] = false;
 		}
 
-		if (selfReachable && func->transitiveHalts < asHALTS_UNKNOWN)
-			func->transitiveHalts = asHALTS_UNKNOWN;
+		// Iterative Tarjan using an explicit call stack to avoid C++ stack overflow
+		// on deep call graphs. Each frame stores: node, callee iteration index.
+		struct TarjanFrame { asUINT node; asUINT nextCallee; };
+		asCArray<TarjanFrame> callStack;
+
+		for (asUINT root = 0; root < funcCount; root++)
+		{
+			if (sccIndex[root] != -1) continue;
+
+			// Push root
+			sccIndex[root] = sccLowlink[root] = sccCounter++;
+			sccOnStack[root] = true;
+			sccStack.PushLast(root);
+			TarjanFrame rootFrame = { root, 0 };
+			callStack.PushLast(rootFrame);
+
+			while (callStack.GetLength() > 0)
+			{
+				TarjanFrame &frame = callStack[callStack.GetLength() - 1];
+				asUINT v = frame.node;
+				bool pushed = false;
+
+				while (frame.nextCallee < callees[v].GetLength())
+				{
+					asUINT w = callees[v][frame.nextCallee];
+					frame.nextCallee++;
+
+					if (sccIndex[w] == -1)
+					{
+						// Tree edge: push w
+						sccIndex[w] = sccLowlink[w] = sccCounter++;
+						sccOnStack[w] = true;
+						sccStack.PushLast(w);
+						TarjanFrame newFrame = { w, 0 };
+						callStack.PushLast(newFrame);
+						pushed = true;
+						break;
+					}
+					else if (sccOnStack[w])
+					{
+						if (sccIndex[w] < sccLowlink[v])
+							sccLowlink[v] = sccIndex[w];
+					}
+				}
+
+				if (pushed) continue;
+
+				// All callees processed — check if v is an SCC root
+				if (sccLowlink[v] == sccIndex[v])
+				{
+					// Pop the SCC
+					asCArray<asUINT> sccMembers;
+					asUINT w;
+					do {
+						w = sccStack[sccStack.GetLength() - 1];
+						sccStack.PopLast();
+						sccOnStack[w] = false;
+						sccMembers.PushLast(w);
+					} while (w != v);
+
+					// Check for self-edge (single-node SCC with self-call)
+					bool hasSelfEdge = false;
+					if (sccMembers.GetLength() == 1)
+					{
+						asUINT s = sccMembers[0];
+						for (asUINT j = 0; j < callees[s].GetLength(); j++)
+						{
+							if (callees[s][j] == s) { hasSelfEdge = true; break; }
+						}
+					}
+
+					if (sccMembers.GetLength() > 1 || hasSelfEdge)
+					{
+						for (asUINT m = 0; m < sccMembers.GetLength(); m++)
+						{
+							asCScriptFunction *func = m_scriptFunctions[sccMembers[m]];
+							if (func && func->transitiveHalts < asHALTS_UNKNOWN)
+								func->transitiveHalts = asHALTS_UNKNOWN;
+						}
+					}
+				}
+
+				// Pop frame and propagate lowlink to parent
+				callStack.PopLast();
+				if (callStack.GetLength() > 0)
+				{
+					TarjanFrame &parent = callStack[callStack.GetLength() - 1];
+					if (sccLowlink[v] < sccLowlink[parent.node])
+						sccLowlink[parent.node] = sccLowlink[v];
+				}
+			}
+		}
 	}
 }
+#endif // AS_NO_COMPILER
 
 END_AS_NAMESPACE
 

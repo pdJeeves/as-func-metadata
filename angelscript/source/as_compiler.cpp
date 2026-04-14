@@ -486,7 +486,8 @@ void asCCompiler::FinalizeFunction()
 			}
 			else if (op == asBC_JZ || op == asBC_JNZ ||
 			         op == asBC_JS || op == asBC_JNS ||
-			         op == asBC_JP || op == asBC_JNP)
+			         op == asBC_JP || op == asBC_JNP ||
+			         op == asBC_JLowZ || op == asBC_JLowNZ)
 			{
 				int offset = asBC_INTARG(&bc[n]);
 				int target = (int)n + instrSize + offset;
@@ -509,6 +510,11 @@ void asCCompiler::FinalizeFunction()
 		else
 			outFunc->localHalts = asHALTS_UNKNOWN;
 	}
+
+	// Reset the accumulator pointer so the builder can't dereference it after
+	// the compiler's m_usedAccessMask goes out of scope
+	if (builder)
+		builder->m_accessMaskAccumulator = nullptr;
 
 	outFunc->scriptData->stackNeeded = byteCode.largestStackUsed + outFunc->scriptData->variableSpace;
 	outFunc->scriptData->lineNumbers = byteCode.lineNumbers;

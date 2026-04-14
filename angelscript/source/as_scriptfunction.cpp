@@ -1566,8 +1566,8 @@ asDWORD asCScriptFunction::GetMinLocalAccessMask() const { return minLocalAccess
 asDWORD asCScriptFunction::GetMinTransitiveAccessMask() const { return minTransitiveAccessMask; }
 bool    asCScriptFunction::GetLocalCallsDelegate() const { return localCallsDelegate; }
 bool    asCScriptFunction::GetTransitiveCallsDelegate() const { return transitiveCallsDelegate; }
-int     asCScriptFunction::GetLocalHalts() const { return localHalts; }
-int     asCScriptFunction::GetTransitiveHalts() const { return transitiveHalts; }
+asEHalts asCScriptFunction::GetLocalHalts() const { return (asEHalts)localHalts; }
+asEHalts asCScriptFunction::GetTransitiveHalts() const { return (asEHalts)transitiveHalts; }
 
 // interface
 int asCScriptFunction::SetJITFunction(asJITFunction jitFunc)

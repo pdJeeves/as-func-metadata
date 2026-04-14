@@ -172,8 +172,8 @@ public:
 	asDWORD              GetMinTransitiveAccessMask() const override;
 	bool                 GetLocalCallsDelegate() const override;
 	bool                 GetTransitiveCallsDelegate() const override;
-	int                  GetLocalHalts() const override;
-	int                  GetTransitiveHalts() const override;
+	asEHalts             GetLocalHalts() const override;
+	asEHalts             GetTransitiveHalts() const override;
 	void                *GetAuxiliary() const;
 
 	// Function signature

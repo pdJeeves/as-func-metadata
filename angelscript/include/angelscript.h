@@ -398,6 +398,8 @@ enum asEFuncType
 	asFUNC_TEMPLATE  = 7
 };
 
+// Ordered as a lattice for propagation: higher value = worse guarantee.
+// The transitive pass takes max() across callees, so NO > UNKNOWN > YES.
 enum asEHalts
 {
 	asHALTS_YES     = 0,
@@ -1173,8 +1175,8 @@ public:
 	virtual asDWORD          GetMinTransitiveAccessMask() const = 0;
 	virtual bool             GetLocalCallsDelegate() const = 0;
 	virtual bool             GetTransitiveCallsDelegate() const = 0;
-	virtual int              GetLocalHalts() const = 0;
-	virtual int              GetTransitiveHalts() const = 0;
+	virtual asEHalts         GetLocalHalts() const = 0;
+	virtual asEHalts         GetTransitiveHalts() const = 0;
 	virtual void            *GetAuxiliary() const = 0;
 
 	// Function signature
